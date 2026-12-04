@@ -339,13 +339,19 @@ def _systemctl_available() -> bool:
 
 def is_running() -> bool:
     # API port answers only when Xray is up; fall back to pgrep.
+    # The pgrep must match ONLY the KHP-managed Xray (its config
+    # path). A bare "xray run" also matches a co-installed 3X-UI Xray
+    # (`xray run -config stdin:`) and would report our Xray as running
+    # when it is down.
     try:
         with socket.create_connection(("127.0.0.1", ports_for()["api"]), ) as s:
             s.close()
             return True
     except OSError:
         pass
-    return subprocess.run(["pgrep", "-f", "xray run"], capture_output=True).returncode == 0
+    return subprocess.run(
+        ["pgrep", "-f", f"xray run -config {config_path()}"],
+        capture_output=True).returncode == 0
 
 
 def xray_version() -> str:
@@ -381,8 +387,14 @@ def start_xray(config: str | Path | None = None) -> bool:
 
 
 def stop_xray() -> None:
-    subprocess.run(["pkill", "-f", xray_binary()], capture_output=True)
-    subprocess.run(["pkill", "-f", "xray run"], capture_output=True)
+    # Kill ONLY the KHP-managed Xray: the process started with our
+    # config path. A broad `pkill -f "xray run"` (or the binary path)
+    # would also kill a co-installed 3X-UI/Marzban Xray
+    # (`xray run -config stdin:`) and break its live keys — never do
+    # that. The systemd path (prod mode) restarts the khp xray.service
+    # unit instead and never touches other Xrays.
+    subprocess.run(["pkill", "-f", f"xray run -config {config_path()}"],
+                   capture_output=True)
     time.sleep(0.5)
 
 
@@ -402,11 +414,36 @@ def restart_xray(config: str | Path | None = None) -> bool:
 
 
 def _asset_env() -> dict:
-    """Env for running Xray, pointing it at the geo data beside the binary."""
+    """Env for running Xray, pointing it at the geo data.
+
+    Xray's default asset lookup is the binary's directory, but
+    install.sh keeps geoip.dat/geosite.dat in /usr/local/etc/xray (the
+    same place 3X-UI keeps them). Without XRAY_LOCATION_ASSET pointing
+    at a directory that actually has geoip.dat, every config with a
+    geoip rule fails `xray run -test` — and the panel always adds a
+    geoip:private rule — so validation fails, the push fails, and no
+    key ever reaches Xray (seen live on SG-GIFT, 2026-12-05).
+
+    Check, in order: an explicit KHP_XRAY_ASSET_DIR, the binary's
+    directory, the config file's directory, /usr/local/etc/xray.
+    An already-set XRAY_LOCATION_ASSET is always respected.
+    """
     env = dict(os.environ)
-    asset_dir = os.environ.get("KHP_XRAY_ASSET_DIR") or str(Path(xray_binary()).parent)
-    if (Path(asset_dir) / "geoip.dat").exists():
-        env.setdefault("XRAY_LOCATION_ASSET", asset_dir)
+    if env.get("XRAY_LOCATION_ASSET"):
+        return env
+    candidates = []
+    if os.environ.get("KHP_XRAY_ASSET_DIR"):
+        candidates.append(os.environ["KHP_XRAY_ASSET_DIR"])
+    candidates.append(str(Path(xray_binary()).parent))
+    try:
+        candidates.append(str(config_path().parent))
+    except Exception:
+        pass
+    candidates.append("/usr/local/etc/xray")
+    for d in candidates:
+        if d and (Path(d) / "geoip.dat").exists():
+            env["XRAY_LOCATION_ASSET"] = d
+            return env
     return env
 
 
