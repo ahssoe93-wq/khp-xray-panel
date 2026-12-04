@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% set hide_chrome = true %}
+
+{% block title %}Login — KHP Xray Panel{% endblock %}
+{% block page %}login{% endblock %}
+
+{% block content %}
+<div class="login-wrap">
+  <h1>KHP Xray Panel</h1>
+  <p class="login-sub">One panel, many servers.</p>
+
+  {% if setup_required %}
+  {# First run: no admin exists yet — show the setup wizard instead of login. #}
+  <div class="login-card">
+    <h2 style="margin:0 0 4px;font-size:19px;font-weight:800;">First-time setup</h2>
+    <p class="section-note" style="margin-bottom:16px;">Create the admin account and set up this panel. You can change everything later in Settings.</p>
+    <form id="setup-form" method="post" action="/api/setup">
+      <div class="field">
+        <label for="setup-password">Admin password</label>
+        <input class="input" type="password" id="setup-password" name="admin_password" autocomplete="new-password" minlength="8" required>
+      </div>
+      <div class="field">
+        <label for="setup-password2">Confirm admin password</label>
+        <input class="input" type="password" id="setup-password2" name="admin_password_confirm" autocomplete="new-password" minlength="8" required>
+      </div>
+      <div class="field">
+        <label for="setup-domain">Panel domain (optional)</label>
+        <input class="input" type="text" id="setup-domain" name="domain" placeholder="panel.example.com" autocomplete="off">
+        <p class="section-note">Leave empty to use the server IP and port for now.</p>
+      </div>
+      <div class="field">
+        <label for="setup-bot-token">Telegram bot token (optional)</label>
+        <input class="input" type="text" id="setup-bot-token" name="telegram_bot_token" placeholder="123456:ABC-DEF…" autocomplete="off">
+        <p class="section-note">Needed for automatic backups to Telegram.</p>
+      </div>
+      <div class="field">
+        <label for="setup-chat-ids">Telegram chat IDs (optional)</label>
+        <input class="input" type="text" id="setup-chat-ids" name="telegram_chat_ids" placeholder="123456789, 987654321" autocomplete="off">
+        <p class="section-note">Comma-separated. Backups are sent to these chats.</p>
+      </div>
+      <div class="field">
+        <label for="setup-backup-hour">Daily backup hour (optional)</label>
+        <input class="input" type="number" id="setup-backup-hour" name="backup_hour" min="0" max="23" placeholder="3">
+        <p class="section-note">Hour of day (0–23) to send the backup. Leave empty for no daily backup.</p>
+      </div>
+      <div class="flash flash-error" id="setup-error" hidden></div>
+      <button class="btn" type="submit" id="setup-submit">Create admin &amp; finish setup</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="login-card">
+    <form id="login-form" method="post" action="/login">
+      <div class="field">
+        <label for="login-username">Username</label>
+        <input class="input" type="text" id="login-username" name="username" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="login-password">Password</label>
+        <input class="input" type="password" id="login-password" name="password" autocomplete="current-password" required>
+      </div>
+      <div class="flash flash-error" id="login-error" hidden></div>
+      <button class="btn" type="submit" id="login-submit">Log in</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
