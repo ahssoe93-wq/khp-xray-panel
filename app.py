@@ -329,7 +329,13 @@ def create_app(db_path=None):
     def setup_page():
         if auth_mod.is_setup_done(conn()):
             return redirect(url_for("login_page"))
-        return _render("settings.html", {"ok": True, "page": "setup"})
+        # First run: render the wizard. The setup form ("First-time
+        # setup", admin password) lives in login.html behind
+        # {% if setup_required %} — rendering settings.html here left
+        # the wizard unreachable (no admin could ever be created, so
+        # the page kept showing "login required" forever).
+        return _render("login.html", {"ok": True, "page": "setup"},
+                       setup_required=True)
 
     @app.get("/servers")
     def servers_page():
