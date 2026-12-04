@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <title>{% block title %}KHP Xray Panel{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="wrap">
+    {% if not hide_chrome %}
+    <header class="app-header">
+      <div>
+        <h1>KHP Xray Panel</h1>
+        <div class="subtitle" id="header-sub">Loading…</div>
+      </div>
+      <div class="server-chip" id="server-chip" hidden>
+        <span id="server-chip-label">Server</span><span class="dot dot-green"></span>
+      </div>
+    </header>
+    <nav class="topnav">
+      <a href="/" class="{% if active_page == 'dashboard' %}active{% endif %}">Dashboard</a>
+      <a href="/servers" class="{% if active_page == 'servers' %}active{% endif %}">Servers</a>
+      <a href="/settings" class="{% if active_page == 'settings' %}active{% endif %}">Settings</a>
+    </nav>
+    {% endif %}
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="flash flash-{{ category }}">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <main data-page="{% block page %}dashboard{% endblock %}">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <div id="toast-root"></div>
+
+{% block modals %}{% endblock %}
+
+  {# ---- Shared modals (used by dashboard + servers pages) ---- #}
+  {# Add Key modal #}
+  <div class="modal-overlay" id="add-modal" hidden>
+    <div class="modal" role="dialog" aria-label="Add key">
+      <div class="modal-head">
+        <h2>Add Key</h2>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
+      </div>
+      <div id="add-form">
+        <div class="field">
+          <label for="add-name">Customer name</label>
+          <input class="input" type="text" id="add-name" placeholder="e.g. Customer-1" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label>Duration</label>
+          <div class="seg-row" id="add-months">
+            <button type="button" class="seg active" data-months="1">1 month</button>
+            <button type="button" class="seg" data-months="2">2 months</button>
+            <button type="button" class="seg" data-months="3">3 months</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="add-gb">GB limit (auto-filled from duration)</label>
+          <input class="input" type="number" id="add-gb" min="1" step="1" value="400">
+        </div>
+        <div class="field">
+          <label>Protocols</label>
+          <label class="check-row"><input type="checkbox" name="add-protocol" value="outline" checked> Outline</label>
+          <label class="check-row"><input type="checkbox" name="add-protocol" value="vless"> VLESS</label>
+          <label class="check-row"><input type="checkbox" name="add-protocol" value="trojan"> Trojan</label>
+        </div>
+        <div class="field">
+          <label>Servers</label>
+          <div id="add-servers"><p class="section-note">Loading servers…</p></div>
+        </div>
+        <button type="button" class="btn" id="add-submit">Create key</button>
+      </div>
+      <div id="add-result" hidden></div>
+    </div>
+  </div>
+
+  {# Key detail modal #}
+  <div class="modal-overlay" id="key-modal" hidden>
+    <div class="modal" role="dialog" aria-label="Key details">
+      <div class="modal-head">
+        <h2 id="key-detail-title">Key</h2>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
+      </div>
+      <div id="key-detail-meta"></div>
+      <div class="field" id="key-link-server-field" style="margin-top:12px;" hidden>
+        <label for="key-link-server">Links for server</label>
+        <select class="input" id="key-link-server"></select>
+      </div>
+      <div id="key-links"></div>
+      <button type="button" class="btn btn-ghost btn-small" id="key-sub-copy" style="margin-bottom:14px;">Copy subscription link</button>
+      <div class="field">
+        <label>Renew</label>
+        <div class="seg-row">
+          <button type="button" class="seg" id="key-renew-1">+1 month</button>
+          <button type="button" class="seg" id="key-renew-2">+2 months</button>
+          <button type="button" class="seg" id="key-renew-3">+3 months</button>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-ghost" id="key-swap">Swap</button>
+        <button type="button" class="btn btn-ghost" id="key-toggle">Disable key</button>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-ghost" id="key-edit-gb">Edit GB</button>
+        <button type="button" class="btn btn-danger" id="key-delete">Delete</button>
+      </div>
+      <div id="key-edit-gb-box" class="field" style="margin-top:14px;" hidden>
+        <label for="key-edit-gb-input">New GB limit</label>
+        <input class="input" type="number" id="key-edit-gb-input" min="1" step="1">
+        <p class="section-note">Tap "Edit GB" again to save.</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
