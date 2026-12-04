@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block title %}Servers — KHP Xray Panel{% endblock %}
+{% block page %}servers{% endblock %}
+
+{% block content %}
+<h2 class="section-title" style="margin-top:0;">Servers</h2>
+<p class="section-note" style="margin-bottom:16px;">Health per server and the keys on it. Test a connection before adding keys to a new server.</p>
+
+<div id="server-keys">
+  <p class="empty-note">Loading servers…</p>
+</div>
+
+<button type="button" class="btn add-key-btn" id="add-key-btn">+ Add Key</button>
+<p class="hint">Tap "Copy link" on a key to see all its links. Swap and Delete need a second tap to confirm.</p>
+{% endblock %}
