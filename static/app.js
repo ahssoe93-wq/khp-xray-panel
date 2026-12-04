@@ -360,6 +360,20 @@ function linkRowHtml(label, value) {
     '<button type="button" class="btn btn-ghost btn-small copy-btn" data-copy="' + esc(value) + '">Copy</button></div>';
 }
 
+function unwrapLinks(data, serverLabel) {
+  // GET /api/keys/<id>/links returns {ok, links: {<label>: {...}}}.
+  // Unwrap the per-server dict; fall back to the first server's links,
+  // then to the body itself (older/flat shape).
+  var links = (data && data.links) || null;
+  if (links) {
+    if (serverLabel && links[serverLabel]) return links[serverLabel];
+    var labels = Object.keys(links);
+    if (labels.length) return links[labels[0]];
+    return {};
+  }
+  return data || {};
+}
+
 async function fillKeyLinks(keyId, serverLabel) {
   const box = $("#key-links");
   if (!box) return;
@@ -369,7 +383,7 @@ async function fillKeyLinks(keyId, serverLabel) {
     box.innerHTML = '<p class="section-note">' + esc(apiErrorMessage(res, "Links not available.")) + "</p>";
     return;
   }
-  const d = res.data;
+  const d = unwrapLinks(res.data, serverLabel);
   box.innerHTML =
     linkRowHtml("Outline", d.outline) +
     linkRowHtml("VLESS TLS", d.vless_tls) +
@@ -601,7 +615,7 @@ async function submitAddKey() {
       if (!lr.ok || !lr.data) {
         box.innerHTML = '<p class="section-note">' + esc(apiErrorMessage(lr, "Links not available.")) + "</p>";
       } else {
-        const d = lr.data;
+        const d = unwrapLinks(lr.data, firstLabel);
         box.innerHTML =
           linkRowHtml("Outline", d.outline) +
           linkRowHtml("VLESS TLS", d.vless_tls) +
@@ -662,7 +676,8 @@ async function renderServerKeys() {
       const res = await api("/api/servers/" + encodeURIComponent(btn.dataset.serverId) + "/test", { method: "POST", body: {} });
       if (!res.ok) { if (out) out.textContent = apiErrorMessage(res, "Test failed."); return; }
       const d = res.data || {};
-      if (out) out.textContent = d.xray_running === false ? "Agent reachable, Xray NOT running." : (d.ok === false ? "Unreachable." : "OK — agent reachable, Xray running.");
+      const st = (d.status || {});
+      if (out) out.textContent = st.xray_running === false ? "Agent reachable, Xray NOT running." : (d.ok === false ? "Unreachable." : "OK — agent reachable, Xray running.");
     });
   });
 
@@ -795,7 +810,8 @@ function renderSettingsServers(servers) {
       const res = await api("/api/servers/" + encodeURIComponent(btn.dataset.serverId) + "/test", { method: "POST", body: {} });
       if (!res.ok) { if (out) out.textContent = apiErrorMessage(res, "Test failed."); return; }
       const d = res.data || {};
-      if (out) out.textContent = d.xray_running === false ? "Agent reachable, Xray NOT running." : (d.ok === false ? "Unreachable." : "OK — agent reachable, Xray running.");
+      const st = (d.status || {});
+      if (out) out.textContent = st.xray_running === false ? "Agent reachable, Xray NOT running." : (d.ok === false ? "Unreachable." : "OK — agent reachable, Xray running.");
     });
   });
   $$(".srv-edit", wrap).forEach(function (btn) {
