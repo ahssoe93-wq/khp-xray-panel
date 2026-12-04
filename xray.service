@@ -1,0 +1,17 @@
+[Unit]
+Description=Xray core (KHP Xray Panel)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/xray run -config /usr/local/etc/xray/config.json
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+WorkingDirectory=/usr/local/etc/xray
+# Runs as root: the TLS inbounds bind privileged ports (443 in prod).
+# Config is written by the panel agent; never edit it by hand.
+
+[Install]
+WantedBy=multi-user.target
