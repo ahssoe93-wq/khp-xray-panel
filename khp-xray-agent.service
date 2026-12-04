@@ -1,0 +1,25 @@
+[Unit]
+Description=KHP Xray Panel node agent (owns local Xray)
+After=network.target xray.service
+Wants=network.target
+Requires=xray.service
+
+[Service]
+Type=simple
+# Runs as root ON PURPOSE: the agent owns the local Xray — it writes
+# /usr/local/etc/xray/config.json and restarts the (root) xray service.
+# It only listens on 127.0.0.1 and every endpoint but /node/health
+# requires the X-KHP-Agent-Token. The panel itself runs as www-data
+# and reaches the agent only through that token API.
+User=root
+Group=root
+WorkingDirectory=/opt/khp-xray-panel
+EnvironmentFile=/opt/khp-xray-panel/.env
+ExecStart=/opt/khp-xray-panel/.venv/bin/python app.py --agent
+Restart=always
+RestartSec=3
+# The agent listens on 127.0.0.1:AGENT_PORT (default 2054) and is
+# reached by the panel over the agent API with X-KHP-Agent-Token.
+
+[Install]
+WantedBy=multi-user.target
