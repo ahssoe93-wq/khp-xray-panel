@@ -115,6 +115,19 @@ else
     mkdir -p /usr/local/etc/xray /var/log/khp-xray
 fi
 
+# Xray's default asset lookup is the binary's directory: keep
+# geoip.dat/geosite.dat beside /usr/local/bin/xray too. Without them,
+# `xray run -test` fails on any config with a geoip rule (the panel
+# always adds geoip:private) and no key ever reaches Xray — seen live
+# on SG-GIFT 2026-12-05. (The panel agent also falls back to
+# /usr/local/etc/xray, but a copy beside the binary makes every Xray
+# invocation work, including manual ones and the systemd unit.)
+for _dat in geoip.dat geosite.dat; do
+    if [ -f "/usr/local/etc/xray/$_dat" ]; then
+        cp -f "/usr/local/etc/xray/$_dat" "/usr/local/bin/$_dat"
+    fi
+done
+
 # ------------------------------------------------------- repo checkout
 if [ -d "${INSTALL_DIR}/.git" ]; then
     log "Updating repo in ${INSTALL_DIR}..."
