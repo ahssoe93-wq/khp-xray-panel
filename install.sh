@@ -350,6 +350,22 @@ if [ ! -f /usr/local/etc/xray/cert.pem ]; then
     fi
 fi
 
+# ------------------------------------------------- panel bind host
+# Caddy (when installed) is the public front door and the panel only
+# needs localhost. Without Caddy the panel must listen on all
+# interfaces, or the promised http://<server-ip>:PANEL_PORT URL is
+# unreachable from outside (ERR_CONNECTION_REFUSED — seen live on
+# SG-GIFT: gunicorn on 127.0.0.1:8080, local curl 302, browser refused).
+# Caddy is installed only in prod, with a domain, when port 443 is
+# free — so test mode, and prod without a domain / with 443 busy,
+# both bind 0.0.0.0. The agent is NOT affected: it stays localhost-only.
+PANEL_BIND_HOST="0.0.0.0"
+if [ "$MODE" = "prod" ] && [ -n "$DOMAIN" ]; then
+    if ! ss -ltn 2>/dev/null | grep -qE '[:.]443\s'; then
+        PANEL_BIND_HOST="127.0.0.1"
+    fi
+fi
+
 # ------------------------------------------------------------- services
 log "Installing systemd services..."
 chown -R www-data:www-data "$INSTALL_DIR"
@@ -375,7 +391,14 @@ rm -f "$SUDOERS_TMP"
 # a re-run that re-chowns the tree (config.local.json / secret.key are
 # created by the wizard with 0600, owned by www-data).
 install -m 0644 "${INSTALL_DIR}/xray.service" /etc/systemd/system/xray.service
-install -m 0644 "${INSTALL_DIR}/khp-xray-panel.service" /etc/systemd/system/khp-xray-panel.service
+# The panel service carries a PANEL_BIND_HOST_PLACEHOLDER (see the
+# bind-host note above); substitute it the same way the Caddyfile is
+# templated below, so re-running the installer also refreshes the bind.
+PANEL_SERVICE_TMP="$(mktemp /tmp/khp-panel-service-XXXXXX)"
+sed -e "s/PANEL_BIND_HOST_PLACEHOLDER/${PANEL_BIND_HOST}/g" \
+    "${INSTALL_DIR}/khp-xray-panel.service" > "$PANEL_SERVICE_TMP"
+install -m 0644 "$PANEL_SERVICE_TMP" /etc/systemd/system/khp-xray-panel.service
+rm -f "$PANEL_SERVICE_TMP"
 install -m 0644 "${INSTALL_DIR}/khp-xray-agent.service" /etc/systemd/system/khp-xray-agent.service
 systemctl daemon-reload
 systemctl enable xray.service khp-xray-panel.service khp-xray-agent.service >/dev/null
@@ -388,7 +411,9 @@ systemctl restart khp-xray-agent.service
 # Caddy is always skipped.
 PANEL_URL=""
 if [ "$MODE" = "prod" ] && [ -n "$DOMAIN" ]; then
-    if ss -ltn 2>/dev/null | grep -qE '[:.]443\s'; then
+    # PANEL_BIND_HOST is 127.0.0.1 exactly when Caddy can be installed
+    # (prod + domain + port 443 free; see the bind-host note above).
+    if [ "$PANEL_BIND_HOST" != "127.0.0.1" ]; then
         log "WARNING: port 443 is already in use — skipping Caddy. Panel will be direct on port ${PANEL_PORT}."
         PANEL_URL=""
     else
