@@ -1,0 +1,10 @@
+# KHP Xray Panel — Caddyfile template.
+# install.sh copies this to /etc/caddy/Caddyfile, replacing
+# DOMAIN_PLACEHOLDER and PANEL_PORT_PLACEHOLDER.
+# Caddy terminates TLS automatically (Let's Encrypt) and proxies
+# to the panel, which only listens on 127.0.0.1.
+
+DOMAIN_PLACEHOLDER {
+    encode gzip
+    reverse_proxy 127.0.0.1:PANEL_PORT_PLACEHOLDER
+}
