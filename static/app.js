@@ -46,6 +46,40 @@ function apiErrorMessage(res, fallback) {
   return fallback || ("Request failed (HTTP " + res.status + ").");
 }
 
+/* ---------------- Push errors ---------------- */
+/* Key create/update/delete/renew/swap/toggle and settings-save all
+   return push_errors: the key IS saved in the panel DB, but the push
+   to a server failed, so the key is NOT on that server's Xray. Before
+   v1.0.4 the UI never showed this and a failed push looked exactly
+   like success — a whole night was lost to it. Always surface it. */
+
+function pushErrorsOf(res) {
+  const pe = res && res.data && res.data.push_errors;
+  return Array.isArray(pe) ? pe : [];
+}
+
+function pushErrorText(res) {
+  return pushErrorsOf(res).map(function (e) {
+    return "Push failed on " + (e.server || "server") + ": " + (e.error || "push failed") +
+      " — key saved in panel but NOT on the server.";
+  }).join(" ");
+}
+
+/* Show an error toast when the response carries push errors.
+   Returns true when there were errors. The success path is unchanged
+   when pushes succeed. */
+function warnPushErrors(res) {
+  const t = pushErrorText(res);
+  if (t) toast(t, "error");
+  return !!t;
+}
+
+/* Red warning line for inline result screens (Add-key result). */
+function pushErrorHtml(res) {
+  const t = pushErrorText(res);
+  return t ? '<p class="push-warn">' + esc(t) + "</p>" : "";
+}
+
 /* ---------------- Toast ---------------- */
 
 function toast(msg, kind) {
@@ -447,6 +481,7 @@ async function openKeyDetail(keyId) {
       const res = await api("/api/keys/" + encodeURIComponent(key.id) + "/renew", { method: "POST", body: { months: months } });
       if (!res.ok) { toast(apiErrorMessage(res, "Renew failed."), "error"); return; }
       toast("Key renewed by " + months + " month" + (months > 1 ? "s" : "") + ".", "success");
+      warnPushErrors(res);
       closeModal("#key-modal");
       refreshKeysAfterChange();
     };
@@ -462,6 +497,7 @@ async function openKeyDetail(keyId) {
         const res = await api("/api/keys/" + encodeURIComponent(key.id) + "/swap", { method: "POST", body: {} });
         if (!res.ok) { toast(apiErrorMessage(res, "Swap failed."), "error"); return; }
         toast("Key swapped — old link no longer works.", "success");
+        warnPushErrors(res);
         closeModal("#key-modal");
         refreshKeysAfterChange();
       });
@@ -475,6 +511,7 @@ async function openKeyDetail(keyId) {
       const res = await api("/api/keys/" + encodeURIComponent(key.id) + "/toggle", { method: "POST", body: {} });
       if (!res.ok) { toast(apiErrorMessage(res, "Could not change key state."), "error"); return; }
       toast(key.enabled === false ? "Key enabled." : "Key disabled.", "success");
+      warnPushErrors(res);
       closeModal("#key-modal");
       refreshKeysAfterChange();
     };
@@ -497,6 +534,7 @@ async function openKeyDetail(keyId) {
       const res = await api("/api/keys/" + encodeURIComponent(key.id), { method: "PUT", body: { gb_limit_bytes: Math.round(gb * GB) } });
       if (!res.ok) { toast(apiErrorMessage(res, "Could not update GB limit."), "error"); return; }
       toast("GB limit updated to " + gb + " GB.", "success");
+      warnPushErrors(res);
       box.hidden = true;
       closeModal("#key-modal");
       refreshKeysAfterChange();
@@ -510,6 +548,7 @@ async function openKeyDetail(keyId) {
         const res = await api("/api/keys/" + encodeURIComponent(key.id), { method: "DELETE" });
         if (!res.ok) { toast(apiErrorMessage(res, "Delete failed."), "error"); return; }
         toast("Key deleted.", "success");
+        warnPushErrors(res);
         closeModal("#key-modal");
         refreshKeysAfterChange();
       });
@@ -600,6 +639,7 @@ async function submitAddKey() {
   if (result) {
     result.hidden = false;
     result.innerHTML = '<h3>Key created: ' + esc(name.trim()) + "</h3>" +
+      pushErrorHtml(res) +
       '<p class="section-note">Send the links below to the customer. Each link is copied with its Copy button.</p>' +
       '<div id="add-links"><p class="section-note">Loading links…</p></div>';
   }
@@ -691,6 +731,7 @@ async function renderServerKeys() {
         const res = await api("/api/keys/" + encodeURIComponent(id) + "/renew", { method: "POST", body: { months: months } });
         if (!res.ok) { toast(apiErrorMessage(res, "Renew failed."), "error"); return; }
         toast("Key renewed by " + months + " month" + (months > 1 ? "s" : "") + ".", "success");
+        warnPushErrors(res);
         refreshKeysAfterChange();
       });
     });
@@ -699,6 +740,7 @@ async function renderServerKeys() {
         const res = await api("/api/keys/" + encodeURIComponent(id) + "/swap", { method: "POST", body: {} });
         if (!res.ok) { toast(apiErrorMessage(res, "Swap failed."), "error"); return; }
         toast("Key swapped — old link no longer works.", "success");
+        warnPushErrors(res);
         refreshKeysAfterChange();
       });
     });
@@ -706,6 +748,7 @@ async function renderServerKeys() {
       const res = await api("/api/keys/" + encodeURIComponent(id) + "/toggle", { method: "POST", body: {} });
       if (!res.ok) { toast(apiErrorMessage(res, "Could not change key state."), "error"); return; }
       toast("Key state changed.", "success");
+      warnPushErrors(res);
       refreshKeysAfterChange();
     });
     $(".act-gb", row).addEventListener("click", function () { openKeyDetail(id); });
@@ -714,6 +757,7 @@ async function renderServerKeys() {
         const res = await api("/api/keys/" + encodeURIComponent(id), { method: "DELETE" });
         if (!res.ok) { toast(apiErrorMessage(res, "Delete failed."), "error"); return; }
         toast("Key deleted.", "success");
+        warnPushErrors(res);
         refreshKeysAfterChange();
       });
     });
@@ -780,6 +824,7 @@ async function saveSettingsSection(fields) {
   const res = await api("/api/settings", { method: "PUT", body: fields });
   if (!res.ok) { toast(apiErrorMessage(res, "Could not save settings."), "error"); return false; }
   toast("Settings saved.", "success");
+  warnPushErrors(res);
   return true;
 }
 
@@ -1008,6 +1053,7 @@ async function initSettingsPage() {
             const res2 = await api("/api/import", { method: "POST", form: fd2 });
             if (!res2.ok) { toast(apiErrorMessage(res2, "Import confirm failed."), "error"); return; }
             toast("Import complete.", "success");
+            warnPushErrors(res2);
             importBox.hidden = true;
           });
         }
