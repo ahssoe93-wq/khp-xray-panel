@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard — KHP Xray Panel{% endblock %}
+{% block page %}dashboard{% endblock %}
+
+{% block content %}
+<div class="stats-row">
+  <div class="stat-card">
+    <div class="stat-value" id="stat-keys">—</div>
+    <div class="stat-label">Keys</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value" id="stat-online">—</div>
+    <div class="stat-label">Online</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value" id="stat-used">—</div>
+    <div class="stat-label">Used</div>
+  </div>
+</div>
+
+<div class="tabs" role="tablist">
+  <button type="button" class="tab active" data-protocol="outline" role="tab">Outline</button>
+  <button type="button" class="tab" data-protocol="vless" role="tab">VLESS</button>
+  <button type="button" class="tab" data-protocol="trojan" role="tab">Trojan</button>
+</div>
+
+<input class="search-input" type="search" id="key-search" placeholder="Find a key…" autocomplete="off">
+
+<div class="key-list" id="key-list">
+  <p class="empty-note">Loading keys…</p>
+</div>
+
+<div id="expiring-section" hidden>
+  <h2 class="section-title">Expiring soon</h2>
+  <div class="key-list" id="expiring-list"></div>
+</div>
+
+<button type="button" class="btn add-key-btn" id="add-key-btn">+ Add Key</button>
+<p class="hint">Tap a key card to see details, copy link, renew or delete.</p>
+{% endblock %}
