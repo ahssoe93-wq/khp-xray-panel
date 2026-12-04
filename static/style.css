@@ -143,6 +143,10 @@ a:active { opacity: .8; }
 .flash-error { border-color: var(--red); color: var(--red-soft); }
 .flash-success { border-color: var(--green); color: var(--green-soft); }
 
+/* Push-failure warning (v1.0.4): the key is saved in the panel DB but
+   did NOT reach the server's Xray. Red + bold so it cannot be missed. */
+.push-warn { color: var(--red-soft); font-weight: 700; margin: 8px 0; }
+
 #toast-root {
   position: fixed;
   left: 50%;
