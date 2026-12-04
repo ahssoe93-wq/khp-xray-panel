@@ -9,10 +9,14 @@ User=www-data
 Group=www-data
 WorkingDirectory=/opt/khp-xray-panel
 EnvironmentFile=/opt/khp-xray-panel/.env
-ExecStart=/opt/khp-xray-panel/.venv/bin/gunicorn -w 2 -b 127.0.0.1:${PANEL_PORT} app:app
+ExecStart=/opt/khp-xray-panel/.venv/bin/gunicorn -w 2 -b PANEL_BIND_HOST_PLACEHOLDER:${PANEL_PORT} app:app
 Restart=always
 RestartSec=3
-# gunicorn binds 127.0.0.1 only; Caddy (when configured) is the public front door.
+# Bind host is chosen by install.sh and substituted at install time:
+# 127.0.0.1 only when Caddy is installed as the public front door
+# (prod + domain + port 443 free); 0.0.0.0 otherwise — test mode has
+# no Caddy, so a localhost-only bind would make the promised
+# http://<server-ip>:8080 URL unreachable (ERR_CONNECTION_REFUSED).
 
 [Install]
 WantedBy=multi-user.target
