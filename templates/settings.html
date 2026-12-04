@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+
+{% block title %}Settings — KHP Xray Panel{% endblock %}
+{% block page %}settings{% endblock %}
+
+{% block content %}
+<h2 class="section-title" style="margin-top:0;">Settings</h2>
+
+{# ---- Servers ---- #}
+<div class="card">
+  <h3>Servers</h3>
+  <div id="settings-servers">
+    <p class="empty-note">Loading servers…</p>
+  </div>
+  <button type="button" class="btn btn-ghost" id="add-server-btn">+ Add server</button>
+</div>
+
+{# ---- Traffic controls ---- #}
+<div class="card">
+  <h3>Traffic controls</h3>
+  <div class="switch-row">
+    <div>
+      <div class="switch-label">Torrent block</div>
+      <div class="switch-desc">Block BitTorrent traffic on all servers.</div>
+    </div>
+    <label class="switch">
+      <input type="checkbox" id="set-torrent">
+      <span class="slider"></span>
+    </label>
+  </div>
+  <div class="switch-row">
+    <div>
+      <div class="switch-label">Myanmar-only mode</div>
+      <div class="switch-desc">Only Myanmar IPs can connect; everything else is blocked.</div>
+    </div>
+    <label class="switch">
+      <input type="checkbox" id="set-myanmar-only">
+      <span class="slider"></span>
+    </label>
+  </div>
+  <div class="field" style="margin-top:10px;">
+    <label>Block these countries (by IP)</label>
+    <label class="check-row"><input type="checkbox" name="block-country" value="RU"> Russia</label>
+    <label class="check-row"><input type="checkbox" name="block-country" value="IR"> Iran</label>
+    <label class="check-row"><input type="checkbox" name="block-country" value="CN"> China</label>
+  </div>
+  <button type="button" class="btn btn-small" id="save-traffic">Save traffic controls</button>
+</div>
+
+{# ---- CDN ---- #}
+<div class="card">
+  <h3>CDN</h3>
+  <div class="field">
+    <label for="set-cdn-domain">Cloudflare CDN domain</label>
+    <input class="input" type="text" id="set-cdn-domain" placeholder="cdn.example.com" autocomplete="off">
+    <p class="section-note">Used for the VLESS WS and XHTTP links. Leave empty to turn the CDN links off.</p>
+  </div>
+  <div class="field">
+    <span class="pill pill-grey" id="cdn-status">CDN OFF</span>
+  </div>
+  <div class="btn-row" style="margin-top:0;">
+    <button type="button" class="btn btn-ghost" id="verify-cdn">Verify CDN</button>
+    <button type="button" class="btn btn-small" id="save-cdn">Save CDN</button>
+  </div>
+</div>
+
+{# ---- Backup ---- #}
+<div class="card">
+  <h3>Backup</h3>
+  <div class="field">
+    <label for="set-bot-token">Telegram bot token</label>
+    <input class="input" type="text" id="set-bot-token" placeholder="123456:ABC-DEF…" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="set-chat-ids">Telegram chat IDs</label>
+    <input class="input" type="text" id="set-chat-ids" placeholder="123456789, 987654321" autocomplete="off">
+    <p class="section-note">Comma-separated. Backups are sent to these chats.</p>
+  </div>
+  <div class="field">
+    <label for="set-backup-hour">Daily backup hour (0–23)</label>
+    <input class="input" type="number" id="set-backup-hour" min="0" max="23" placeholder="3">
+  </div>
+  <div class="btn-row" style="margin-top:0;">
+    <button type="button" class="btn btn-ghost" id="save-backup">Save backup</button>
+    <button type="button" class="btn btn-small" id="backup-now">Backup now</button>
+  </div>
+  <div class="field" style="margin-top:16px;">
+    <label for="restore-file">Restore from backup file</label>
+    <input class="input" type="file" id="restore-file" accept=".zip,.json">
+  </div>
+  <button type="button" class="btn btn-danger" id="restore-btn">Restore backup</button>
+  <p class="section-note" style="margin-top:8px;">Restore replaces the current panel data with the backup.</p>
+</div>
+
+{# ---- Import ---- #}
+<div class="card">
+  <h3>Import keys</h3>
+  <p class="section-note" style="margin-bottom:12px;">Import keys from a 3X-UI or Marzban database file (.db). You get a preview first and confirm before anything is imported.</p>
+  <div class="field">
+    <label for="import-file">3X-UI / Marzban .db file</label>
+    <input class="input" type="file" id="import-file" accept=".db">
+  </div>
+  <button type="button" class="btn btn-ghost" id="import-btn">Upload &amp; preview</button>
+  <div id="import-preview" hidden></div>
+</div>
+
+{# ---- Update ---- #}
+<div class="card">
+  <h3>Update</h3>
+  <div class="kv"><span class="k">Current version</span><span class="v" id="version-current">—</span></div>
+  <div class="kv"><span class="k">Latest version</span><span class="v" id="version-latest">—</span></div>
+  <div class="kv"><span class="k">Status</span><span class="v"><span class="pill pill-grey" id="update-available">Checking…</span></span></div>
+  <div class="btn-row">
+    <button type="button" class="btn btn-ghost" id="check-update-btn">Check for update</button>
+    <button type="button" class="btn" id="update-btn" style="display:none;">Update</button>
+  </div>
+  <p class="section-note" style="margin-top:8px;">Update pulls the latest panel code and restarts the panel.</p>
+</div>
+{% endblock %}
+
+{% block modals %}
+{# ---- Add / Edit server modal ---- #}
+<div class="modal-overlay" id="server-modal" hidden>
+  <div class="modal" role="dialog" aria-label="Server">
+    <div class="modal-head">
+      <h2 id="server-form-title">Add server</h2>
+      <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
+    </div>
+    <form id="server-form" data-edit-id="">
+      <div class="field">
+        <label for="srv-label">Label</label>
+        <input class="input" type="text" id="srv-label" placeholder="e.g. SG-GIFT" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label for="srv-country">Country</label>
+        <select class="input" id="srv-country">
+          <option value="SG">SG — Singapore</option>
+          <option value="JP">JP — Japan</option>
+          <option value="TH">TH — Thailand</option>
+          <option value="US">US — United States</option>
+          <option value="DE">DE — Germany</option>
+          <option value="NL">NL — Netherlands</option>
+          <option value="GB">GB — United Kingdom</option>
+          <option value="OTHER">Other</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="srv-host">Host / IP</label>
+        <input class="input" type="text" id="srv-host" placeholder="e.g. 172.237.73.233" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label for="srv-agent-port">Agent port</label>
+        <input class="input" type="number" id="srv-agent-port" value="2054" min="1" max="65535">
+      </div>
+      <div class="field">
+        <label for="srv-agent-token">Agent token</label>
+        <input class="input" type="password" id="srv-agent-token" placeholder="Leave empty to keep the current token" autocomplete="off">
+        <p class="section-note">The agent token is stored encrypted and never shown back.</p>
+      </div>
+      <div class="field">
+        <label for="srv-share-outline">Share host — Outline (optional)</label>
+        <input class="input" type="text" id="srv-share-outline" placeholder="outline share domain" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="srv-share-vless">Share host — VLESS (optional)</label>
+        <input class="input" type="text" id="srv-share-vless" placeholder="vless share domain" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="srv-share-trojan">Share host — Trojan (optional)</label>
+        <input class="input" type="text" id="srv-share-trojan" placeholder="trojan share domain" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="srv-cdn-domain">CDN domain for this server (optional)</label>
+        <input class="input" type="text" id="srv-cdn-domain" placeholder="cdn.example.com" autocomplete="off">
+      </div>
+      <button type="button" class="btn" id="server-submit">Save server</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
