@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS usage (
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (key_id, server_id)
 );
+CREATE TABLE IF NOT EXISTS usage_lifetime (
+    key_id INTEGER NOT NULL,
+    server_id INTEGER NOT NULL,
+    uplink INTEGER NOT NULL DEFAULT 0,
+    downlink INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (key_id, server_id)
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value_json TEXT NOT NULL DEFAULT '{}'
@@ -85,6 +93,8 @@ DEFAULT_SETTINGS = {
     "telegram_bot_token": "",
     "ws_path": "",
     "xhttp_path": "",
+    "tls_cert_file": "",
+    "tls_key_file": "",
     "version": "1.0.0",
 }
 
@@ -159,6 +169,16 @@ def init_db(db_path: Path | str | None = None) -> sqlite3.Connection:
                 "INSERT OR IGNORE INTO settings(key, value_json) VALUES (?, ?)",
                 (k, json.dumps(v)),
             )
+        # Lifetime-usage migration (v1.0.5): seed usage_lifetime from
+        # the existing `usage` rows (the current cumulative totals) so
+        # existing totals are not lost. INSERT OR IGNORE runs on every
+        # init: rows already accumulated are never overwritten, and
+        # rows created later are added by add_usage_delta instead.
+        conn.execute(
+            "INSERT OR IGNORE INTO usage_lifetime"
+            "(key_id, server_id, uplink, downlink, updated_at)"
+            " SELECT key_id, server_id, uplink, downlink, updated_at"
+            " FROM usage")
         conn.commit()
     return conn
 
@@ -336,6 +356,7 @@ def delete_server(conn, server_id: int) -> None:
     with _lock:
         conn.execute("DELETE FROM servers WHERE id=?", (server_id,))
         conn.execute("DELETE FROM usage WHERE server_id=?", (server_id,))
+        conn.execute("DELETE FROM usage_lifetime WHERE server_id=?", (server_id,))
         conn.commit()
 
 
@@ -411,6 +432,7 @@ def delete_key(conn, key_id: int) -> None:
     with _lock:
         conn.execute("DELETE FROM keys WHERE id=?", (key_id,))
         conn.execute("DELETE FROM usage WHERE key_id=?", (key_id,))
+        conn.execute("DELETE FROM usage_lifetime WHERE key_id=?", (key_id,))
         conn.commit()
 
 
@@ -438,9 +460,44 @@ def get_all_usage(conn):
     return [dict(r) for r in conn.execute("SELECT * FROM usage")]
 
 
+def add_usage_delta(conn, key_id: int, server_id: int,
+                    uplink: int, downlink: int) -> None:
+    """Accumulate per-direction deltas into the lifetime table.
+
+    The `usage` table keeps the last-seen cumulative counters (needed
+    to compute deltas); this table only ever grows, so an Xray restart
+    (counters drop to zero) never loses already-counted usage.
+    """
+    uplink, downlink = int(uplink), int(downlink)
+    if not uplink and not downlink:
+        return
+    with _lock:
+        conn.execute(
+            "INSERT INTO usage_lifetime(key_id, server_id, uplink, downlink, updated_at)"
+            " VALUES (?,?,?,?,?) ON CONFLICT(key_id, server_id) DO UPDATE SET"
+            " uplink=usage_lifetime.uplink+excluded.uplink,"
+            " downlink=usage_lifetime.downlink+excluded.downlink,"
+            " updated_at=excluded.updated_at",
+            (key_id, server_id, uplink, downlink, now_ms()),
+        )
+        conn.commit()
+
+
+def get_lifetime_usage_for_key(conn, key_id: int):
+    rows = conn.execute(
+        "SELECT * FROM usage_lifetime WHERE key_id=?", (key_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
 def get_used_total(conn, key_id: int) -> int:
+    """Lifetime total: the usage_lifetime sum across servers.
+
+    Survives Xray restarts (which reset the agent's per-user
+    counters to zero) — see add_usage_delta / poll_once.
+    """
     row = conn.execute(
-        "SELECT COALESCE(SUM(uplink + downlink), 0) FROM usage WHERE key_id=?",
+        "SELECT COALESCE(SUM(uplink + downlink), 0) FROM usage_lifetime"
+        " WHERE key_id=?",
         (key_id,)).fetchone()
     return int(row[0] or 0)
 
