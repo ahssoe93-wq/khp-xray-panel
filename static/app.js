@@ -232,10 +232,35 @@ function setHeaderChip(servers, downCount) {
   chip.classList.toggle("down", (downCount || 0) > 0);
 }
 
+/* ---------------- Header version ---------------- */
+/* The header sub-line is the panel version on every page
+   ("v1.0.4" in white under the lime title). Fetched once on load;
+   nothing else writes #header-sub any more. */
+
+async function loadHeaderVersion() {
+  const sub = $("#header-sub");
+  if (!sub) return;
+  const res = await api("/api/version");
+  if (res.ok && res.data && res.data.version) {
+    sub.textContent = "v" + res.data.version;
+  } else {
+    sub.textContent = "";
+  }
+}
+
 /* ---------------- Dashboard ---------------- */
 
 let dashProtocol = "outline"; // outline | vless | trojan
 let dashSearch = "";
+let expiringOnly = false; // banner filter: show only keys expiring in 3 days
+
+/* Keys expiring within this many days count as "expiring soon". */
+const EXPIRING_DAYS = 3;
+
+function isExpiringSoon(key) {
+  const d = daysUntil(key.expiry_ms);
+  return key.enabled !== false && d !== null && d >= 0 && d <= EXPIRING_DAYS;
+}
 
 function keyMatchesProtocol(key, proto) {
   const protos = keyProtocols(key).map(function (p) { return String(p).toLowerCase(); });
@@ -264,15 +289,22 @@ function keyCardHtml(key) {
   const fillCls = pct >= 95 ? "gb-fill crit" : (pct >= 80 ? "gb-fill warn" : "gb-fill");
   const st = keyStatus(key);
   const dLeft = daysUntil(key.expiry_ms);
-  const expCls = key.expiry_ms && Number(key.expiry_ms) < Date.now()
-    ? "key-expiry expired"
-    : (dLeft !== null && dLeft <= 7 ? "key-expiry soon" : "key-expiry");
+  let expText = fmtDate(key.expiry_ms);
+  let expCls = "key-expiry";
+  if (key.expiry_ms && Number(key.expiry_ms) < Date.now()) {
+    expCls = "key-expiry expired";
+  } else if (dLeft !== null && dLeft >= 0 && dLeft <= EXPIRING_DAYS) {
+    // Amber "N days left" badge instead of the date.
+    expCls = "key-expiry soon";
+    expText = dLeft === 0 ? "Expires today"
+      : dLeft + (dLeft === 1 ? " day left" : " days left");
+  }
   return '<button type="button" class="key-card" data-key-id="' + esc(key.id) + '">' +
     '<span class="key-top"><span class="key-name">' + esc(key.name) + '</span>' +
-    '<span class="' + expCls + '">' + esc(fmtDate(key.expiry_ms)) + '</span></span>' +
-    '<span class="gb-bar"><span class="' + fillCls + '" style="width:' + Math.round(pct) + '%"></span></span>' +
+    '<span class="' + expCls + '">' + esc(expText) + '</span></span>' +
     '<span class="key-bottom"><span class="key-usage">' + esc(fmtGB(used)) + " / " + esc(fmtGB(limit)) + ' GB</span>' +
     '<span class="key-status ' + st.cls + '"><span class="dot ' + st.dot + '"></span>' + esc(st.text) + "</span></span>" +
+    '<span class="gb-bar"><span class="' + fillCls + '" style="width:' + Math.round(pct) + '%"></span></span>' +
     "</button>";
 }
 
@@ -283,14 +315,44 @@ function renderDashboardKeys() {
   const keys = cachedKeys || [];
   const q = dashSearch.trim().toLowerCase();
 
+  // Expiring soon: expires within EXPIRING_DAYS, not already expired, enabled.
+  const soon = keys.filter(isExpiringSoon)
+    .sort(function (a, b) { return Number(a.expiry_ms) - Number(b.expiry_ms); });
+  const soonIds = {};
+  soon.forEach(function (k) { soonIds[String(k.id)] = true; });
+  if (!soon.length) expiringOnly = false;
+
+  // Slim amber banner above the list; tap to filter to expiring keys only.
+  const banner = $("#expiring-banner");
+  if (banner) {
+    if (!soon.length) {
+      banner.hidden = true;
+    } else {
+      banner.hidden = false;
+      const n = soon.length;
+      banner.textContent = expiringOnly
+        ? "Showing expiring keys — tap to show all"
+        : "! " + n + (n === 1 ? " key" : " keys") + " expiring within 3 days — tap to view";
+    }
+  }
+
   const filtered = keys.filter(function (k) {
     if (!keyMatchesProtocol(k, dashProtocol)) return false;
-    if (q && String(k.name || "").toLowerCase().indexOf(q) === -1) return false;
+    if (expiringOnly && !soonIds[String(k.id)]) return false;
+    if (q) {
+      // Name match either way: typed name, OR a pasted ss:// link whose
+      // tag (Outline-<name>-…GB-…D / VLESS-<name> / Trojan-<name>)
+      // contains the key name.
+      const name = String(k.name || "").toLowerCase();
+      if (!name) return false;
+      if (name.indexOf(q) === -1 && q.indexOf(name) === -1) return false;
+    }
     return true;
   });
 
   if (!filtered.length) {
-    listEl.innerHTML = '<p class="empty-note">No keys yet. Tap "+ Add Key" to create one.</p>';
+    listEl.innerHTML = '<p class="empty-note">' +
+      (expiringOnly ? "No expiring keys on this tab." : 'No keys yet. Tap "+ Add Key" to create one.') + "</p>";
   } else {
     listEl.innerHTML = filtered.map(keyCardHtml).join("");
     $$(".key-card", listEl).forEach(function (card) {
@@ -298,12 +360,8 @@ function renderDashboardKeys() {
     });
   }
 
-  // Expiring soon: expires within 7 days, not already expired, enabled.
+  // Expiring soon section below the list (same 3-day window).
   if (expEl) {
-    const soon = keys.filter(function (k) {
-      const d = daysUntil(k.expiry_ms);
-      return k.enabled !== false && d !== null && d >= 0 && d <= 7;
-    }).sort(function (a, b) { return Number(a.expiry_ms) - Number(b.expiry_ms); });
     const sec = $("#expiring-section");
     if (!soon.length) {
       if (sec) sec.hidden = true;
@@ -318,7 +376,71 @@ function renderDashboardKeys() {
   }
 }
 
+/* ---------------- Online list (tap the Online stat card) ---------------- */
+
+let onlineListOpen = false;
+
+function onlineRowHtml(u) {
+  const protos = Array.isArray(u.protocols) ? u.protocols : [];
+  const protoText = protos.map(function (p) {
+    const s = String(p).toLowerCase();
+    return s === "vless" ? "VLESS" : s.charAt(0).toUpperCase() + s.slice(1);
+  }).join(", ");
+  const where = [protoText, u.server].filter(Boolean).join(" • ");
+  return '<div class="online-row">' +
+    '<div class="online-row-top"><span class="online-row-name"><span class="dot dot-green"></span>' + esc(u.name || "?") + '</span>' +
+    '<span class="online-row-state">Online</span></div>' +
+    (u.ip ? '<div class="online-row-meta">IP&nbsp;&nbsp;' + esc(u.ip) + "</div>" : "") +
+    '<div class="online-row-meta">Used&nbsp;&nbsp;' + esc(fmtBytes(u.usage)) + "</div>" +
+    (where ? '<div class="online-row-meta">' + esc(where) + "</div>" : "") +
+    "</div>";
+}
+
+function closeOnlineList() {
+  onlineListOpen = false;
+  const box = $("#online-list");
+  if (box) { box.hidden = true; box.innerHTML = ""; }
+  const card = $("#stat-online-card");
+  if (card) { card.classList.remove("active"); card.setAttribute("aria-expanded", "false"); }
+}
+
+async function toggleOnlineList() {
+  if (onlineListOpen) { closeOnlineList(); return; }
+  const res = await api("/api/online");
+  if (!res.ok) {
+    if (res.status === 404) toast("Online list is not available yet.", "error");
+    else toast(apiErrorMessage(res, "Could not load the online list."), "error");
+    return;
+  }
+  const list = Array.isArray(res.data && res.data.online) ? res.data.online : [];
+  const box = $("#online-list");
+  if (!box) return;
+  box.innerHTML = '<div class="online-list-title">ONLINE NOW&nbsp;&nbsp;(' + list.length + ")</div>" +
+    (list.length ? list.map(onlineRowHtml).join("") : '<p class="empty-note">No users online right now.</p>');
+  box.hidden = false;
+  onlineListOpen = true;
+  const card = $("#stat-online-card");
+  if (card) { card.classList.add("active"); card.setAttribute("aria-expanded", "true"); }
+}
+
 async function initDashboard() {
+  // Online stat card -> online list
+  const onlineCard = $("#stat-online-card");
+  if (onlineCard) {
+    onlineCard.addEventListener("click", toggleOnlineList);
+    onlineCard.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleOnlineList(); }
+    });
+  }
+  // Expiring banner -> filter the list to expiring keys only
+  const banner = $("#expiring-banner");
+  if (banner) {
+    banner.addEventListener("click", function () {
+      expiringOnly = !expiringOnly;
+      renderDashboardKeys();
+    });
+  }
+
   // Tabs
   $$(".tab").forEach(function (tab) {
     tab.addEventListener("click", function () {
@@ -332,7 +454,7 @@ async function initDashboard() {
     search.addEventListener("input", function () { dashSearch = search.value; renderDashboardKeys(); });
   }
 
-  // Overview stats
+  // Overview stats (the header sub-line is the version, set by loadHeaderVersion)
   const ov = await api("/api/overview");
   if (ov.ok && ov.data) {
     const d = ov.data;
@@ -340,13 +462,6 @@ async function initDashboard() {
     set("#stat-keys", d.keys !== undefined ? String(d.keys) : "—");
     set("#stat-online", d.online !== undefined ? String(d.online) : "—");
     set("#stat-used", d.used !== undefined ? fmtBytes(d.used) : "—");
-    const sub = $("#header-sub");
-    if (sub) {
-      const parts = [];
-      if (d.expiring !== undefined) parts.push(d.expiring + " expiring soon");
-      if (d.down !== undefined && d.down > 0) parts.push(d.down + " server down");
-      sub.textContent = parts.length ? parts.join("  •  ") : "All systems normal";
-    }
     var downCount = d.down || 0;
     const servers = await loadServers();
     setHeaderChip(servers, downCount);
@@ -775,8 +890,6 @@ async function initServersPage() {
   }
   const servers = cachedServers || [];
   setHeaderChip(servers, 0);
-  const sub = $("#header-sub");
-  if (sub) sub.textContent = servers.length + (servers.length === 1 ? " server" : " servers") + " connected";
   if (!servers.length) {
     $("#server-keys").innerHTML = '<p class="empty-note">No servers yet. Add one in Settings.</p>';
   } else {
@@ -797,6 +910,8 @@ function fillSettingsForm(d) {
   setToggle("#set-torrent", d.torrent_block);
   setToggle("#set-myanmar-only", d.myanmar_only);
   setVal("#set-cdn-domain", d.cdn_domain);
+  setVal("#set-tls-cert", d.tls_cert_file);
+  setVal("#set-tls-key", d.tls_key_file);
   setVal("#set-bot-token", d.backup_bot_token || d.telegram_bot_token);
   setVal("#set-chat-ids", Array.isArray(d.backup_chat_ids) ? d.backup_chat_ids.join(", ") : (d.backup_chat_ids || d.telegram_chat_ids || ""));
   setVal("#set-backup-hour", d.backup_hour !== undefined ? d.backup_hour : "");
@@ -924,8 +1039,6 @@ async function submitServerForm() {
 async function initSettingsPage() {
   const servers = await loadServers();
   setHeaderChip(servers, 0);
-  const sub = $("#header-sub");
-  if (sub) sub.textContent = "Panel settings";
   renderSettingsServers(servers);
 
   const addSrv = $("#add-server-btn");
@@ -980,6 +1093,17 @@ async function initSettingsPage() {
       updateCdnStatus();
       if (saved) toast("CDN ON — " + saved + " is set. Full live check comes with the backend verify step.", "success");
       else toast("CDN OFF — domain is not saved yet. Save it first.", "error");
+    });
+  }
+
+  // TLS certificate save
+  const saveTls = $("#save-tls");
+  if (saveTls) {
+    saveTls.addEventListener("click", function () {
+      saveSettingsSection({
+        tls_cert_file: (($("#set-tls-cert") || {}).value || "").trim(),
+        tls_key_file: (($("#set-tls-key") || {}).value || "").trim()
+      });
     });
   }
 
@@ -1201,6 +1325,8 @@ document.addEventListener("DOMContentLoaded", function () {
   });
   const addSubmit = $("#add-submit");
   if (addSubmit) addSubmit.addEventListener("click", submitAddKey);
+
+  loadHeaderVersion(); // version sub-line under the title, on every page
 
   const page = (document.querySelector("main") || {}).dataset
     ? document.querySelector("main").dataset.page : "";
