@@ -38,7 +38,11 @@ BASE_DIR = Path(__file__).resolve().parent
 VERSION = (BASE_DIR / "VERSION").read_text().strip() if (BASE_DIR / "VERSION").exists() else "1.0.0"
 
 # Poll state kept in memory: last agent poll per server.
-POLL_STATE: dict = {"servers": {}, "online": set(), "last_poll": 0}
+# "online" is the set of key names with traffic/a session; "online_details"
+# is the per-(key, server) list /api/online serves (name, first IP, total
+# bytes, protocols, server label), sorted by name.
+POLL_STATE: dict = {"servers": {}, "online": set(), "online_details": [],
+                    "last_poll": 0}
 _POLL_LOCK = threading.Lock()
 
 # Update state kept in memory (background update.sh run).
@@ -122,15 +126,19 @@ def build_links(key: dict, server: dict, settings: dict) -> dict:
             f"ss://{token}@{server['share_host_outline']}:{ports['outline']}"
             f"?type=tcp#Outline-{name}-{gb}GB-{days}D")
     if "vless" in protos and key.get("uuid"):
+        # Never emit an empty sni= (or host=) when no panel domain is set.
+        sni = f"&sni={domain}" if domain else ""
+        host_q = f"&host={domain}" if domain else ""
         if server.get("share_host_vless"):
             out["vless_tls"] = (
                 f"vless://{key['uuid']}@{server['share_host_vless']}:{ports['vless_tls']}"
-                f"?encryption=none&security=tls&sni={domain}&type=tcp{insecure}#VLESS-{name}")
+                f"?encryption=none&security=tls{sni}&type=tcp"
+                f"&fp=chrome&alpn=h2,http/1.1{insecure}#VLESS-{name}")
             ws_path = settings.get("ws_path") or ""
             out["vless_ws"] = (
                 f"vless://{key['uuid']}@{server['share_host_vless']}:{ports['vless_ws']}"
-                f"?encryption=none&security=tls&sni={domain}&type=ws"
-                f"&path=%2F{ws_path}&host={domain}{insecure}#VLESS-{name}")
+                f"?encryption=none&security=tls{sni}&type=ws"
+                f"&path=%2F{ws_path}{host_q}&fp=chrome&alpn=h2,http/1.1{insecure}#VLESS-{name}")
         cdn = server.get("cdn_domain") or settings.get("cdn_domain") or ""
         if cdn:
             ws_path = settings.get("ws_path") or ""
@@ -142,11 +150,13 @@ def build_links(key: dict, server: dict, settings: dict) -> dict:
             out["cdn_xhttp"] = (
                 f"vless://{key['uuid']}@{cdn}:{ports['cdn_xhttp']}"
                 f"?encryption=none&security=tls&sni={cdn}&type=xhttp"
-                f"&path=%2F{xhttp_path}&host={cdn}#VLESS-{name}")
+                f"&path=%2F{xhttp_path}&host={cdn}"
+                f"&mode=auto&xPaddingBytes=100-1000#VLESS-{name}")
     if "trojan" in protos and server.get("share_host_trojan") and key.get("password"):
+        sni = f"&sni={domain}" if domain else ""
         out["trojan"] = (
             f"trojan://{key['password']}@{server['share_host_trojan']}:{ports['trojan']}"
-            f"?security=tls&sni={domain}{insecure}#Trojan-{name}")
+            f"?security=tls{sni}{insecure}#Trojan-{name}")
     return out
 
 
@@ -179,9 +189,9 @@ def create_app(db_path=None):
         return user, None
 
     # ---------------------------------------------------------- push logic
-    def push_server(server: dict) -> dict:
-        """Build the server's config from its active keys and push it."""
-        c = conn()
+    def _server_config(server: dict, c=None) -> dict:
+        """The full Xray config for a server, from its active keys."""
+        c = c or conn()
         settings = dbmod.get_all_settings(c)
         # Safety net for panels set up before ws/xhttp paths were stored
         # at setup: generate once, persist, never rotate afterwards.
@@ -194,7 +204,13 @@ def create_app(db_path=None):
         keys = dbmod.active_keys_for_server(c, server["id"])
         for k in keys:
             k["used_total"] = dbmod.get_used_total(c, k["id"])
-        config = xray_mod.build_config(keys, settings)
+        return xray_mod.build_config(keys, settings)
+
+    def push_server(server: dict) -> dict:
+        """Build the server's config and push it with a full apply
+        (validate + restart). Used by Settings changes, where routing /
+        TLS / paths may have changed and a restart is required."""
+        config = _server_config(server)
         client = AgentClient.from_server(server, db_path=app.config["DB_PATH"])
         try:
             result = client.apply_config(config)
@@ -206,13 +222,64 @@ def create_app(db_path=None):
         except AgentError as exc:
             return {"ok": False, "error": str(exc)}
 
-    def push_keys_servers(key: dict) -> list:
+    def sync_server(server: dict) -> dict:
+        """Push a server's config via /node/sync: the agent applies
+        only the user diff over gRPC (no restart) when only users
+        changed, and falls back to a full apply itself when the gRPC
+        path cannot run. Key create/update/delete/renew/swap/toggle
+        all flow through here — a full Xray restart on every key
+        change wipes the per-user counters and cuts live connections.
+        """
+        config = _server_config(server)
+        client = AgentClient.from_server(server, db_path=app.config["DB_PATH"])
+        try:
+            result = client.sync_users(config)
+            out = {"ok": bool(result.get("ok")),
+                   "xray_running": result.get("xray_running")}
+            if result.get("error"):
+                out["error"] = result["error"]
+            return out
+        except AgentError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def _key_needs_xray_sync(c, old: dict, new: dict) -> bool:
+        """True when the Xray user set for this key could have changed.
+
+        A GB-limit / expiry-only edit only changes panel-side
+        filtering — no Xray touch is needed — UNLESS it flips the
+        key's active state (e.g. renewing an expired key re-adds it,
+        or a raised limit re-adds an over-limit key). Any change to
+        name, password, uuid, protocols, enabled, or server set
+        always needs a sync.
+        """
+        if old is None or new is None:
+            return True
+        for f in ("name", "password", "uuid", "enabled"):
+            if old.get(f) != new.get(f):
+                return True
+        if (old.get("protocols_list") or []) != (new.get("protocols_list") or []):
+            return True
+        if (old.get("servers") or []) != (new.get("servers") or []):
+            return True
+        return (dbmod.key_is_active(c, old)
+                != dbmod.key_is_active(c, new))
+
+    def push_keys_servers(key: dict, old_key: dict | None = None) -> list:
+        """Sync a key's servers after a key change (no restart when
+        only users changed). When old_key is given (an edit), a
+        GB-limit / expiry-only change that leaves the key's active
+        state untouched skips Xray entirely.
+        """
+        if old_key is not None:
+            c = conn()
+            if not _key_needs_xray_sync(c, old_key, key):
+                return []
         errors = []
         c = conn()
         for sid in (key.get("servers") or []):
             server = dbmod.get_server(c, sid)
             if server and server.get("enabled"):
-                r = push_server(server)
+                r = sync_server(server)
                 if not r.get("ok"):
                     errors.append({"server": server.get("label"), "error": r.get("error", "push failed")})
         return errors
@@ -236,6 +303,8 @@ def create_app(db_path=None):
         d["servers"] = server_ids
         d["server_ids"] = server_ids
         d["subscription_token"] = d.get("uuid") or str(d["id"])
+        with _POLL_LOCK:
+            d["online"] = key["name"] in POLL_STATE["online"]
         return d
 
     def _coerce_server_ids(raw) -> list:
@@ -254,6 +323,7 @@ def create_app(db_path=None):
         settings = dbmod.get_all_settings(c)
         servers = dbmod.list_servers(c, enabled_only=True)
         online = set()
+        online_details = []
         for server in servers:
             client = AgentClient.from_server(server, db_path=app.config["DB_PATH"])
             try:
@@ -267,19 +337,39 @@ def create_app(db_path=None):
                     u = by_email.get(key["name"])
                     if not u:
                         continue
-                    new_total = int(u.get("uplink") or 0) + int(u.get("downlink") or 0)
+                    new_uplink = int(u.get("uplink") or 0)
+                    new_downlink = int(u.get("downlink") or 0)
+                    new_total = new_uplink + new_downlink
                     rows = dbmod.get_usage_for_key(c, key["id"])
                     old = next((r for r in rows if r["server_id"] == server["id"]), None)
-                    old_total = (old["uplink"] + old["downlink"]) if old else 0
-                    # Delta rule: new-old; if new < old, delta = new (restart).
-                    delta = new_total - old_total if new_total >= old_total else new_total
-                    # Stored usage is cumulative as the agent reports it.
+                    old_uplink = old["uplink"] if old else 0
+                    old_downlink = old["downlink"] if old else 0
+                    # Delta rule, per direction: new-old; if new < old,
+                    # delta = new (Xray restarted, counters reset).
+                    # Deltas accumulate into usage_lifetime, which only
+                    # ever grows — the lifetime total never drops on a
+                    # restart. `usage` stays the last-seen cumulative
+                    # totals, which the next poll diffs against.
+                    du = (new_uplink - old_uplink
+                          if new_uplink >= old_uplink else new_uplink)
+                    dd = (new_downlink - old_downlink
+                          if new_downlink >= old_downlink else new_downlink)
                     dbmod.upsert_usage(c, key["id"], server["id"],
-                                       int(u.get("uplink") or 0),
-                                       int(u.get("downlink") or 0))
+                                       new_uplink, new_downlink)
+                    dbmod.add_usage_delta(c, key["id"], server["id"], du, dd)
                     if u.get("ips") or new_total > 0:
                         online.add(key["name"])
-                    _ = delta  # delta kept for future per-day accounting
+                        ips = u.get("ips") or []
+                        first_ip = ""
+                        if ips and isinstance(ips[0], dict):
+                            first_ip = ips[0].get("ip") or ""
+                        online_details.append({
+                            "name": key["name"],
+                            "ip": first_ip,
+                            "usage": new_total,
+                            "protocols": key.get("protocols_list") or [],
+                            "server": server.get("label") or "",
+                        })
                 with _POLL_LOCK:
                     POLL_STATE["servers"][server["id"]] = {"ok": True, "users": len(users)}
             except AgentError as exc:
@@ -287,6 +377,8 @@ def create_app(db_path=None):
                     POLL_STATE["servers"][server["id"]] = {"ok": False, "error": str(exc)}
         with _POLL_LOCK:
             POLL_STATE["online"] = online
+            POLL_STATE["online_details"] = sorted(
+                online_details, key=lambda d: d["name"])
             POLL_STATE["last_poll"] = int(time.time())
 
     def _poll_loop():
@@ -589,10 +681,16 @@ def create_app(db_path=None):
             fields["servers"] = _coerce_server_ids(fields["servers"])
         if "server_ids" in data:
             fields["servers"] = _coerce_server_ids(data["server_ids"])
+        old_key = dbmod.get_key(c, key_id)
+        if not old_key:
+            return jsonify({"ok": False, "error": "key not found"}), 404
         key = dbmod.update_key(c, key_id, **fields)
         if not key:
             return jsonify({"ok": False, "error": "key not found"}), 404
-        errors = push_keys_servers(key)
+        # GB-limit / expiry-only edits that leave the key's active
+        # state untouched skip Xray entirely (push_keys_servers
+        # decides via the old key); anything else syncs the servers.
+        errors = push_keys_servers(key, old_key=old_key)
         return jsonify({"ok": True, "key": _key_public(key, c), "push_errors": errors})
 
     @app.delete("/api/keys/<int:key_id>")
@@ -626,9 +724,11 @@ def create_app(db_path=None):
         else:
             days = int(data.get("days") or 30)
         base = max(int(key.get("expiry_ms") or 0), int(time.time() * 1000))
-        key = dbmod.update_key(c, key_id, expiry_ms=base + days * 86400000)
-        errors = push_keys_servers(key)
-        return jsonify({"ok": True, "key": _key_public(key, c), "push_errors": errors})
+        new_key = dbmod.update_key(c, key_id, expiry_ms=base + days * 86400000)
+        # Renew only changes expiry: an active key needs no Xray touch,
+        # but renewing an expired key re-adds it (active state flips).
+        errors = push_keys_servers(new_key, old_key=key)
+        return jsonify({"ok": True, "key": _key_public(new_key, c), "push_errors": errors})
 
     @app.post("/api/keys/<int:key_id>/swap")
     @auth_mod.login_required
@@ -702,6 +802,22 @@ def create_app(db_path=None):
                         lines.append(v)
         return "\n".join(lines) + "\n", 200, {"Content-Type": "text/plain"}
 
+    # ---------------------------------------------------------- online list
+    @app.get("/api/online")
+    @auth_mod.login_required
+    def online_api():
+        """Keys currently online, from the last agent poll.
+
+        Returns {"ok": true, "online": [{name, ip, usage, protocols,
+        server}]}, sorted by name. ip is the first reported IP (or ""),
+        usage is that key's total bytes on that server, protocols is
+        the key's protocol list, server is the server label.
+        """
+        with _POLL_LOCK:
+            details = [dict(d) for d in POLL_STATE.get("online_details") or []]
+        details.sort(key=lambda d: d["name"])
+        return jsonify({"ok": True, "online": details})
+
     # ---------------------------------------------------------- overview
     @app.get("/api/overview")
     @auth_mod.login_required
@@ -710,7 +826,7 @@ def create_app(db_path=None):
         keys = dbmod.list_keys(c)
         now = int(time.time() * 1000)
         expiring = sum(1 for k in keys
-                       if k.get("expiry_ms") and 0 < k["expiry_ms"] - now <= 7 * 86400000)
+                       if k.get("expiry_ms") and 0 < k["expiry_ms"] - now <= 3 * 86400000)
         used = sum(dbmod.get_used_total(c, k["id"]) for k in keys)
         with _POLL_LOCK:
             down = sum(1 for v in POLL_STATE["servers"].values() if not v.get("ok"))
@@ -736,6 +852,7 @@ def create_app(db_path=None):
             if k in ("torrent_block", "block_countries", "myanmar_only",
                      "cdn_domain", "domain", "panel_domain", "backup_hour",
                      "backup_chat_ids", "ws_path", "xhttp_path",
+                     "tls_cert_file", "tls_key_file",
                      "telegram_bot_token"):
                 dbmod.set_setting(c, k, v)
             elif k == "backup_bot_token":
