@@ -60,10 +60,11 @@ a:active { opacity: .8; }
   margin: 0;
   font-weight: 800;
   letter-spacing: -0.02em;
+  color: var(--lime);
 }
 
 .app-header .subtitle {
-  color: var(--muted);
+  color: var(--text);
   font-size: 15px;
   margin-top: 4px;
 }
@@ -125,6 +126,14 @@ a:active { opacity: .8; }
   border-radius: 999px;
 }
 
+.topnav a:focus-visible, .topnav a:active,
+.tab:focus-visible, .tab:active {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(132, 204, 22, .28);
+}
+.topnav a:focus:not(:focus-visible) { outline: none; }
+
 .topnav a.active {
   background: var(--lime);
   color: var(--lime-text);
@@ -184,13 +193,18 @@ a:active { opacity: .8; }
 .stat-card {
   flex: 1;
   background: var(--card);
+  border: 1px solid transparent;
   border-radius: var(--radius);
-  padding: 14px 14px 12px;
+  padding: 10px 14px 9px;
   min-width: 0;
 }
 
+/* Tappable stat card (Online): lime frame while its list is open. */
+.stat-card.tappable { cursor: pointer; }
+.stat-card.tappable.active { border-color: var(--lime); }
+
 .stat-value {
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.1;
   white-space: nowrap;
@@ -200,7 +214,7 @@ a:active { opacity: .8; }
 
 .stat-label {
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
   margin-top: 3px;
 }
 
@@ -248,14 +262,81 @@ a:active { opacity: .8; }
 .search-input::placeholder { color: var(--muted); }
 .search-input:focus { border-color: var(--lime); }
 
-/* ---------- Key cards ---------- */
+/* ---------- Online list (tap the Online stat card) ---------- */
 
-.key-list { display: flex; flex-direction: column; gap: 14px; }
+.online-list-title {
+  color: var(--lime);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  margin: 2px 0 10px;
+}
+
+.online-row {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 13px 16px;
+  margin-bottom: 10px;
+}
+
+.online-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.online-row-name {
+  font-size: 19px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.online-row-state {
+  color: var(--green);
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.online-row-meta {
+  color: var(--muted);
+  font-size: 15px;
+  margin-top: 3px;
+}
+
+.online-row .dot { margin-right: 8px; }
+
+/* ---------- Expiring-soon banner ---------- */
+
+.expiring-banner {
+  display: block;
+  width: 100%;
+  background: rgba(245, 158, 11, .14);
+  border: 1px solid var(--orange);
+  color: var(--orange);
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-size: 15px;
+  font-weight: 700;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+.expiring-banner[hidden] { display: none; }
+.expiring-banner:active { background: rgba(245, 158, 11, .24); }
+
+/* ---------- Key cards (compact ~50px rows) ---------- */
+
+.key-list { display: flex; flex-direction: column; gap: 5px; }
 
 .key-card {
   background: var(--card);
-  border-radius: var(--radius);
-  padding: 16px;
+  border-radius: 12px;
+  padding: 6px 12px 5px;
   cursor: pointer;
   border: 1px solid transparent;
   text-align: left;
@@ -271,11 +352,12 @@ a:active { opacity: .8; }
   justify-content: space-between;
   align-items: baseline;
   gap: 10px;
-  margin-bottom: 12px;
+  line-height: 1.2;
+  margin-bottom: 2px;
 }
 
 .key-name {
-  font-size: 20px;
+  font-size: 14px;
   font-weight: 800;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -284,7 +366,7 @@ a:active { opacity: .8; }
 
 .key-expiry {
   color: var(--muted);
-  font-size: 15px;
+  font-size: 12px;
   white-space: nowrap;
   flex: 0 0 auto;
 }
@@ -293,11 +375,11 @@ a:active { opacity: .8; }
 
 .gb-bar {
   display: block;
-  height: 12px;
+  height: 3px;
   background: var(--border);
   border-radius: 999px;
   overflow: hidden;
-  margin-bottom: 10px;
+  margin-top: 3px;
 }
 
 .gb-fill {
@@ -315,15 +397,16 @@ a:active { opacity: .8; }
   justify-content: space-between;
   align-items: center;
   gap: 10px;
+  line-height: 1.2;
 }
 
-.key-usage { color: var(--muted); font-size: 15px; }
+.key-usage { color: var(--muted); font-size: 12px; }
 
 .key-status {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 15px;
+  font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
 }
