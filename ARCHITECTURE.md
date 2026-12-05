@@ -89,10 +89,11 @@ anywhere (code, UI, docs, repo).
     (prod: VLESS TLS 443 carries fallbacks dest 12444; Trojan really
     listens only on 127.0.0.1:12444. Fallbacks live in the VLESS
     *settings* — in streamSettings they are silently ignored.)
-  - VLESS WS CDN: 28081 [2083], ws path /<random8>, NO tls (Cloudflare
-    terminates TLS), clients same uuids
-  - VLESS XHTTP CDN: 28080 [2087], xhttp path /<random8>, NO tls,
-    clients same uuids
+  - VLESS WS CDN: 2083 [2083], ws path /<random8>, NO tls by default
+    (Cloudflare terminates TLS); with tls_cert_file set (Cloudflare
+    Origin Certificate) it serves TLS with that cert (Full-strict)
+  - VLESS XHTTP CDN: 2087 [2087], xhttp path /<random8>, NO tls by
+    default, TLS with the origin cert when tls_cert_file is set
     (CDN ports MUST be Cloudflare HTTPS ports — 443, 2053, 2083, 2087,
     2096, 8443 — because Cloudflare forwards to the origin on the same
     port the client used. 2087 matches the working MK XHTTP CDN port.)
