@@ -9,7 +9,7 @@
     <div class="stat-value" id="stat-keys">—</div>
     <div class="stat-label">Keys</div>
   </div>
-  <div class="stat-card">
+  <div class="stat-card tappable" id="stat-online-card" role="button" tabindex="0" aria-expanded="false" title="Tap to see who is online">
     <div class="stat-value" id="stat-online">—</div>
     <div class="stat-label">Online</div>
   </div>
@@ -19,6 +19,8 @@
   </div>
 </div>
 
+<div id="online-list" hidden></div>
+
 <div class="tabs" role="tablist">
   <button type="button" class="tab active" data-protocol="outline" role="tab">Outline</button>
   <button type="button" class="tab" data-protocol="vless" role="tab">VLESS</button>
@@ -26,6 +28,8 @@
 </div>
 
 <input class="search-input" type="search" id="key-search" placeholder="Find a key…" autocomplete="off">
+
+<button type="button" class="expiring-banner" id="expiring-banner" hidden></button>
 
 <div class="key-list" id="key-list">
   <p class="empty-note">Loading keys…</p>
