@@ -11,6 +11,12 @@ LINK RULES (sacred, never break):
   SNI + Host stay the ORIGINAL panel domain -- EXCEPT CDN links
   (cdn=True), where @host, sni AND host are ALL the CDN domain,
   because Cloudflare terminates TLS there.
+- When no panel domain is set, the sni= param is OMITTED entirely
+  (an empty sni= breaks some clients); a WS link's host= then falls
+  back to the share host.
+- VLESS TLS links (tcp/ws, incl. CDN) carry fp=chrome and
+  alpn=h2,http/1.1; XHTTP links carry mode=auto and
+  xPaddingBytes=100-1000 (as 3X-UI issues them).
 - Branding is "KHP" only.
 """
 
@@ -139,14 +145,21 @@ def vless_link(uuid: str, share_host: str, port: int, panel_domain: str,
     """Build a vless:// link.
 
     TCP:   vless://uuid@SHARE_HOST:PORT?encryption=none&security=tls
-               &sni=PANEL_DOMAIN&type=tcp#VLESS-<name>
-    WS:    ...&type=ws&path=%2F<path>&host=PANEL_DOMAIN
-    XHTTP: ...&type=xhttp&path=%2F<path>
+               &sni=PANEL_DOMAIN&type=tcp&fp=chrome&alpn=h2,http/1.1
+               #VLESS-<name>
+    WS:    ...&type=ws&path=%2F<path>&host=PANEL_DOMAIN&fp=chrome
+               &alpn=h2,http/1.1
+    XHTTP: ...&type=xhttp&path=%2F<path>&mode=auto&xPaddingBytes=100-1000
 
     The share address goes ONLY in @host; sni/host stay the panel
     domain. When cdn=True, @host, sni AND host are all the CDN domain
     (Cloudflare terminates TLS). ``cdn_domain`` names that domain;
     if omitted it falls back to ``panel_domain``.
+
+    When ``panel_domain`` is empty/blank the sni= param is OMITTED
+    entirely (an empty sni= breaks some clients); a WS link's host=
+    then falls back to the share host. CDN links are unaffected
+    (``cdn_domain`` is always non-empty there).
 
     ``ws_path`` / ``xhttp_path`` are the stream paths with or without
     a leading '/'. If both are given, xhttp wins.
@@ -154,22 +167,29 @@ def vless_link(uuid: str, share_host: str, port: int, panel_domain: str,
     ``allow_insecure`` appends &allowInsecure=1 — only for self-signed
     test certs; never for a real (Caddy/Cloudflare) certificate.
     """
+    domain = (panel_domain or "").strip()
     if cdn:
-        domain = cdn_domain or panel_domain
+        domain = (cdn_domain or domain).strip()
         host = domain
     else:
-        domain = panel_domain
         host = share_host
 
-    query = f"encryption=none&security=tls&sni={quote(domain, safe='')}"
+    query = "encryption=none&security=tls"
+    if domain:
+        query += f"&sni={quote(domain, safe='')}"
     if xhttp_path is not None:
         path = xhttp_path.lstrip("/")
-        query += f"&type=xhttp&path=%2F{quote(path, safe='')}"
+        query += (f"&type=xhttp&path=%2F{quote(path, safe='')}"
+                  "&mode=auto&xPaddingBytes=100-1000")
     elif ws_path is not None:
         path = ws_path.lstrip("/")
-        query += f"&type=ws&path=%2F{quote(path, safe='')}&host={quote(domain, safe='')}"
+        ws_host = domain or share_host
+        query += (f"&type=ws&path=%2F{quote(path, safe='')}"
+                  f"&host={quote(ws_host, safe='')}"
+                  f"&fp=chrome&alpn={quote('h2,http/1.1', safe='')}")
     else:
-        query += "&type=tcp"
+        query += (f"&type=tcp&fp=chrome"
+                  f"&alpn={quote('h2,http/1.1', safe='')}")
     if allow_insecure:
         query += "&allowInsecure=1"
 
@@ -181,9 +201,11 @@ def parse_vless_link(link: str) -> dict:
     """Inverse of vless_link(): decode a vless:// link into its fields.
 
     Returns {uuid, share_host, port, encryption, security, sni, type,
-    path, host, name}. ``path`` is the stream path with a leading '/'
-    (or None for TCP links); ``host`` is the WS host header (None
-    unless type == 'ws').
+    path, host, fp, alpn, mode, xPaddingBytes, allow_insecure, name}.
+    ``path`` is the stream path with a leading '/' (or None for TCP
+    links); ``host`` is the WS host header (None unless type == 'ws').
+    ``sni``/``fp``/``alpn``/``mode``/``xPaddingBytes`` are None when
+    the param is absent (e.g. no sni= when no panel domain was set).
     Raises ValueError on a malformed link.
     """
     parsed = urlparse(link)
@@ -211,6 +233,10 @@ def parse_vless_link(link: str) -> dict:
         "type": first("type", "tcp"),
         "path": path,
         "host": first("host"),
+        "fp": first("fp"),
+        "alpn": first("alpn"),
+        "mode": first("mode"),
+        "xPaddingBytes": first("xPaddingBytes"),
         "allow_insecure": first("allowInsecure") == "1",
         "name": name,
     }
@@ -229,11 +255,16 @@ def trojan_link(password: str, share_host: str, port: int,
         #Trojan-<name>
 
     As with VLESS, the share address goes ONLY in @host; sni stays
-    the panel domain. ``allow_insecure`` appends &allowInsecure=1 —
+    the panel domain. When ``panel_domain`` is empty/blank the sni=
+    param is OMITTED entirely (an empty sni= breaks some clients).
+    ``allow_insecure`` appends &allowInsecure=1 —
     only for self-signed test certs.
     """
     tag = _tag("Trojan", name) if name else "Trojan"
-    query = f"security=tls&sni={quote(panel_domain, safe='')}"
+    domain = (panel_domain or "").strip()
+    query = "security=tls"
+    if domain:
+        query += f"&sni={quote(domain, safe='')}"
     if allow_insecure:
         query += "&allowInsecure=1"
     return (
