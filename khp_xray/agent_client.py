@@ -67,6 +67,17 @@ class AgentClient:
     def apply_config(self, config: dict) -> dict:
         return self._request("POST", "/node/apply", json={"config": config})
 
+    def sync_users(self, config: dict) -> dict:
+        """Push a full config, but let the agent apply only the user
+        diff over gRPC (no Xray restart) when only users changed.
+        The agent falls back to a full apply (restart) whenever the
+        gRPC path cannot run — e.g. the running Xray was started
+        before HandlerService was enabled. Returns
+        {ok, xray_running, method: "grpc"|"restart"|"restart-fallback",
+         ...}.
+        """
+        return self._request("POST", "/node/sync", json={"config": config})
+
     def stats(self) -> dict:
         # reset is always False — counters are never reset on read.
         return self._request("POST", "/node/stats", json={"reset": False})
