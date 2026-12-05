@@ -15,7 +15,7 @@
 #
 # Ports (Xray inbounds):
 #   test: Outline 1180, VLESS TLS 2443, VLESS WS 28443, Trojan 2444,
-#         VLESS XHTTP CDN 28080, VLESS WS CDN 28081. No Caddy.
+#         VLESS XHTTP CDN 2087, VLESS WS CDN 2083. No Caddy.
 #   prod: Outline 1080, VLESS TLS 443, VLESS WS 8443, Trojan 443,
 #         VLESS XHTTP CDN 2087, VLESS WS CDN 2083.
 #
@@ -71,8 +71,8 @@ if [ "$MODE" = "test" ]; then
     XRAY_VLESS_WS_PORT=28443
     XRAY_TROJAN_PORT=2444
     XRAY_TROJAN_INTERNAL_PORT=2444   # same: no fallback in test mode
-    XRAY_CDN_XHTTP_PORT=28080
-    XRAY_CDN_WS_PORT=28081
+    XRAY_CDN_XHTTP_PORT=2087
+    XRAY_CDN_WS_PORT=2083
 else
     XRAY_OUTLINE_PORT=1080
     XRAY_VLESS_TLS_PORT=443
