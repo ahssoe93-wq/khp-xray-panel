@@ -26,7 +26,7 @@ from pathlib import Path
 PORTS = {
     "test": {
         "outline": 1180, "vless_tls": 2443, "vless_ws": 28443,
-        "trojan": 2444, "cdn_ws": 28081, "cdn_xhttp": 28080,
+        "trojan": 2444, "cdn_ws": 2083, "cdn_xhttp": 2087,
         "api": 10085,
     },
     "prod": {
@@ -132,6 +132,12 @@ def build_config(keys, settings=None, mode: str | None = None,
 
     # TLS cert: test mode gets a self-signed cert; production uses the
     # panel domain cert (paths from settings, else Caddy-style defaults).
+    # cdn_tls: when the panel holds a Cloudflare Origin Certificate
+    # (tls_cert_file set in settings), the CDN inbounds ALSO terminate
+    # TLS with it (Cloudflare Full-strict origin TLS). When unset the
+    # CDN inbounds stay security=none exactly as before — Cloudflare
+    # terminates TLS and talks plain HTTP to the origin.
+    cdn_tls = bool(str(settings.get("tls_cert_file") or "").strip())
     if cert_file is None:
         cert_file = settings.get("tls_cert_file")
         key_file = settings.get("tls_key_file")
@@ -241,7 +247,12 @@ def build_config(keys, settings=None, mode: str | None = None,
             "port": ports["cdn_ws"], "protocol": "vless", "tag": "vless-cdn-ws",
             "settings": {"clients": vless_clients, "decryption": "none"},
             "streamSettings": {
-                "network": "ws", "security": "none",
+                "network": "ws",
+                "security": "tls" if cdn_tls else "none",
+                **({"tlsSettings": {
+                    "certificates": [{"certificateFile": cert_file,
+                                      "keyFile": key_file}],
+                }} if cdn_tls else {}),
                 "wsSettings": {"path": f"/{ws_path}"},
             },
         },
@@ -249,7 +260,12 @@ def build_config(keys, settings=None, mode: str | None = None,
             "port": ports["cdn_xhttp"], "protocol": "vless", "tag": "vless-cdn-xhttp",
             "settings": {"clients": vless_clients, "decryption": "none"},
             "streamSettings": {
-                "network": "xhttp", "security": "none",
+                "network": "xhttp",
+                "security": "tls" if cdn_tls else "none",
+                **({"tlsSettings": {
+                    "certificates": [{"certificateFile": cert_file,
+                                      "keyFile": key_file}],
+                }} if cdn_tls else {}),
                 "xhttpSettings": {"path": f"/{xhttp_path}"},
             },
         },
@@ -289,7 +305,11 @@ def build_config(keys, settings=None, mode: str | None = None,
             "error": str(Path(log_dir) / "error.log"),
             "loglevel": "warning",
         },
-        "api": {"tag": "api", "services": ["StatsService"]},
+        # HandlerService is listed alongside StatsService so the agent's
+        # gRPC user sync (AlterInbound Add/RemoveUserOperation) works
+        # without a restart; /node/sync also injects it into configs
+        # built before this change. StatsService stays first.
+        "api": {"tag": "api", "services": ["StatsService", "HandlerService"]},
         "stats": {},
         "policy": {
             # statsUserOnline is what makes GetUsersStats report users
