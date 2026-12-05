@@ -64,6 +64,21 @@
   </div>
 </div>
 
+{# ---- TLS certificate (Cloudflare Origin) ---- #}
+<div class="card">
+  <h3>TLS certificate (Cloudflare Origin)</h3>
+  <div class="field">
+    <label for="set-tls-cert">Certificate file path</label>
+    <input class="input" type="text" id="set-tls-cert" placeholder="/etc/ssl/certs/example.com.pem" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="set-tls-key">Private key file path</label>
+    <input class="input" type="text" id="set-tls-key" placeholder="/etc/ssl/private/example.com.key" autocomplete="off">
+    <p class="section-note">Paths on the panel server. Leave both empty to keep the self-signed certificate. Used for the TLS inbounds (direct + CDN) when set.</p>
+  </div>
+  <button type="button" class="btn btn-small" id="save-tls">Save TLS certificate</button>
+</div>
+
 {# ---- Backup ---- #}
 <div class="card">
   <h3>Backup</h3>
